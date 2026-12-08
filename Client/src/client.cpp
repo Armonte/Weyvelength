@@ -41,6 +41,7 @@ namespace Weyvelength {
 
 	Client::~Client()
 	{
+		_hold = 0;
 		DestroyAllLinks();
 	}
 
@@ -62,8 +63,13 @@ namespace Weyvelength {
 
 	bool Client::Poll()
 	{
-		if (!_asio->socket.is_open())
+		if (!_asio->socket.is_open()) {
+			if (_hold != 0) {
+				_now_ms = SteadyMs();
+				PollPeers(); // the held link lives on without the server
+			}
 			return false;
+		}
 
 		_now_ms = SteadyMs(); // one timestamp for the whole poll; every link decision shares it
 
@@ -84,8 +90,16 @@ namespace Weyvelength {
 		return true;
 	}
 
+	bool Client::ServerOpen() const
+	{
+		return _asio->socket.is_open();
+	}
+
 	bool Client::SendServer(const Proto::ServerMessage& msg)
 	{
+		if (!_asio->socket.is_open())
+			return false; // nothing would ever send it
+
 		auto frame = Proto::FrameMessage(msg);
 		_asio->tx.insert(_asio->tx.end(), frame.begin(), frame.end());
 		return true;
@@ -395,8 +409,10 @@ namespace Weyvelength {
 				std::erase(_members, left->id);
 				_names.erase(left->id);
 				_member_data.erase(left->id);
-				DestroyLink(left->id); // no member, no mesh link
-				_mesh->recovery.erase(left->id); // and no grudge if they rejoin
+				if (left->id != _hold) {
+					DestroyLink(left->id); // no member, no mesh link
+					_mesh->recovery.erase(left->id); // and no grudge if they rejoin
+				}
 			}
 		}
 		else if (auto* host = std::get_if<Proto::HostChanged>(&msg)) {

@@ -246,6 +246,10 @@ WEYVE_API const uint8_t* weyve_next_p2p(WeyveClient* client, uint32_t* from, uin
 WEYVE_API bool weyve_peer_connected(WeyveClient* client, uint32_t id); // is a direct link up right now?
 // The same question with the reason: WEYVE_LINK_UP is exactly weyve_peer_connected.
 WEYVE_API WeyveLinkState weyve_peer_link_state(const WeyveClient* client, uint32_t id);
+// Holds the link to one peer for the application (a match played over it): it outlives the peer leaving the room and
+// this client's own server connection. After the server is gone weyve_poll still returns false, and keeps the held link
+// running: weyve_send_p2p / weyve_next_p2p go on with that peer. id 0 releases the hold.
+WEYVE_API void weyve_hold_peer(WeyveClient* client, uint32_t id);
 // The route a link actually uses: the selected local and remote ICE candidate TYPES ("host", "srflx", "prflx",
 // "relay"), NUL-terminated. False (and empty strings) while no pair is selected. "relay" on either side means the
 // traffic goes through a TURN server -- the path two players behind strict NATs are forced onto.

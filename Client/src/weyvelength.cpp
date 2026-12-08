@@ -188,6 +188,11 @@ bool weyve_peer_connected(WeyveClient* client, uint32_t id)
 	return client->client.PeerConnectedP2P(id);
 }
 
+void weyve_hold_peer(WeyveClient* client, uint32_t id)
+{
+	client->client.HoldPeer(id);
+}
+
 WeyveLinkState weyve_peer_link_state(const WeyveClient* client, uint32_t id)
 {
 	return (WeyveLinkState)client->client.PeerLinkState(id);

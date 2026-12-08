@@ -64,6 +64,11 @@ namespace Weyvelength {
 		bool PeerConnectedP2P(uint32_t id) const; // is a direct link to this member up right now?
 		LinkState PeerLinkState(uint32_t id) const; // the same question with the reason a link is not up
 		bool PeerRoute(uint32_t id, std::string& local, std::string& remote) const; // selected candidate types
+		// One peer's link held for the application (a match played over it): it outlives the peer leaving the room and
+		// our own server connection, neither of which says anything about the route between the two machines. While
+		// the server cannot signal for it (the peer is no member, or we have no server) it is never redialed or given
+		// up, only left to juice; Poll keeps it running after the server is gone. 0 releases it.
+		void HoldPeer(uint32_t id);
 
 		uint32_t Id() const;  // 0 until the server has assigned one
 		const std::string& Name() const; // our own name, as the server accepted it
@@ -110,7 +115,8 @@ namespace Weyvelength {
 
 		void RedialLink(uint32_t id);
 		void DestroyLink(uint32_t id);
-		void DestroyAllLinks();
+		void DestroyAllLinks(); // all but the held peer's
+		bool ServerOpen() const;
 
 		void HandleP2PSignal(const Proto::P2PSignal& sig);
 		void HandleP2PDescription(PeerLink* link, const Proto::P2PSignal& sig);
@@ -128,6 +134,7 @@ namespace Weyvelength {
 		std::queue<std::pair<uint32_t, Proto::P2PMessage>> _p2p_inbox;
 
 		uint32_t _id = 0;
+		uint32_t _hold = 0; // HoldPeer
 		std::string _name = Proto::default_client_name;
 		std::string _room;
 		uint32_t _host = 0;

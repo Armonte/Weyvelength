@@ -55,10 +55,13 @@ namespace Weyvelength {
 		if (msg.empty() || msg.size() > Proto::max_p2p_message_size)
 			return false;
 
-		if (id == _id || std::ranges::find(_members, id) == _members.end())
+		const bool member = std::ranges::find(_members, id) != _members.end();
+		if (id == _id || (!member && id != _hold))
 			return false;
 
 		PeerLink* link = FindLink(id);
+		if (!link && !member)
+			return false; // a held peer that left: its link cannot be built again from here
 		if (!link) {
 			link = CreateLink(id, LinkState::Opening); // lazy: the first message to a peer starts ICE
 			if (!link)
@@ -223,11 +226,25 @@ namespace Weyvelength {
 
 	void Client::DestroyAllLinks()
 	{
-		for (auto& [id, link] : _mesh->links) {
-			juice_destroy(link.agent);
+		for (auto it = _mesh->links.begin(); it != _mesh->links.end();) {
+			if (_hold != 0 && it->first == _hold) {
+				++it; // the held peer's link outlives the room
+				continue;
+			}
+			juice_destroy(it->second.agent);
+			it = _mesh->links.erase(it);
 		}
-		_mesh->links.clear();
-		_mesh->recovery.clear();
+		std::erase_if(_mesh->recovery, [this](const auto& entry) { return _hold == 0 || entry.first != _hold; });
+	}
+
+	void Client::HoldPeer(uint32_t id)
+	{
+		const uint32_t was = _hold;
+		_hold = id;
+		if (was != 0 && was != id && std::ranges::find(_members, was) == _members.end()) {
+			DestroyLink(was); // it was only kept for the hold
+			_mesh->recovery.erase(was);
+		}
 	}
 
 	static bool RelayOnly()
@@ -356,13 +373,19 @@ namespace Weyvelength {
 				continue; // up, and nothing was ever wrong with it
 
 			LinkStatus status;
-			status.member = std::ranges::find(_members, id) != _members.end();
+			const bool member = std::ranges::find(_members, id) != _members.end();
+			const bool held_alone = id == _hold && (!member || !ServerOpen()); // nobody can signal for it
+			status.member = member || id == _hold;
 			status.up = up;
 			status.attempts = recovery->second.attempts;
 			status.dialer = DialsFirst(_id, id);
 			status.down_ms = _now_ms - recovery->second.since_ms;
 
-			switch (DecideLink(status, default_recovery_policy)) {
+			LinkAction action = DecideLink(status, default_recovery_policy);
+			if (held_alone && (action == LinkAction::Redial || action == LinkAction::GiveUp || action == LinkAction::Drop))
+				action = LinkAction::Hold; // a new agent could not be signaled: the one we have is the only route
+
+			switch (action) {
 			case LinkAction::Healthy:
 				_mesh->recovery.erase(recovery); // it came back on its own; nothing was spent
 				break;
